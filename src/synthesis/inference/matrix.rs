@@ -67,21 +67,25 @@ struct IntegerMatrix {
 
 impl IntegerMatrix {
     fn frame(&self,input:&[f32],output:&mut[f32],accumulate:bool) {
-        let mut sums=vec![0_i16;self.stride];
+        let mut stack=[0_i16;2048];
+        let mut heap;
+        let sums:&mut [i16]=if self.stride<=stack.len(){&mut stack[..self.stride]}else{heap=vec![0_i16;self.stride];&mut heap};
         for (&value,weights) in input.iter().zip(self.weights.chunks_exact(self.stride)) {
             let value=quantize_input(value,self.input_scale);
             for (sum,&weight) in sums.iter_mut().zip(weights) {
                 *sum=sum.saturating_add(rounded_product(weight,value));
             }
         }
-        self.scale(&sums,output,accumulate);
+        self.scale(sums,output,accumulate);
     }
 
     #[cfg(target_arch = "x86_64")]
     #[target_feature(enable = "avx2,fma")]
     unsafe fn frame_avx2(&self,input:&[f32],output:&mut[f32],accumulate:bool) {
         use std::arch::x86_64::*;
-        let mut sums=vec![0_i16;self.stride];
+        let mut stack=[0_i16;2048];
+        let mut heap;
+        let sums:&mut [i16]=if self.stride<=stack.len(){&mut stack[..self.stride]}else{heap=vec![0_i16;self.stride];&mut heap};
         for (&value,weights) in input.iter().zip(self.weights.chunks_exact(self.stride)) {
             let value=_mm256_set1_epi16(quantize_input(value,self.input_scale));
             for (sum,weights) in sums.as_chunks_mut::<16>().0.iter_mut().zip(weights.as_chunks::<16>().0.iter()) {
@@ -92,7 +96,7 @@ impl IntegerMatrix {
                 }
             }
         }
-        self.scale(&sums,output,accumulate);
+        self.scale(sums,output,accumulate);
     }
 
     #[inline(always)]
@@ -216,6 +220,10 @@ impl DenseMatrix {
 
     pub(super) fn row(&self, output: usize) -> &[f32] {
         &self.values[output * self.columns..(output + 1) * self.columns]
+    }
+
+    pub(super) fn values(&self) -> &[f32] {
+        &self.values
     }
 }
 

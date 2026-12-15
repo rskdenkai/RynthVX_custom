@@ -28,6 +28,17 @@ on:
           - inno
           - nsis
         default: inno
+  workflow_call:
+    inputs:
+      create_release:
+        description: 'Create GitHub Release'
+        type: boolean
+        default: true
+      tag_suffix:
+        description: 'Optional release tag suffix'
+        type: string
+        required: false
+        default: 'custom'
 
 permissions:
   contents: write
@@ -240,7 +251,7 @@ jobs:
           $eventName = "${{ github.event_name }}"
           $isTag = "${{ github.ref }}".StartsWith("refs/tags/")
           $isMergedPR = ($eventName -eq "pull_request") -and ("${{ github.event.pull_request.merged }}" -eq "true")
-          $manualRelease = ($eventName -eq "workflow_dispatch") -and ("${{ inputs.create_release }}" -eq "true")
+          $manualRelease = ($eventName -eq "workflow_dispatch" -or $eventName -eq "workflow_call") -and ("${{ inputs.create_release }}" -eq "true")
           $doRelease = $isTag -or $isMergedPR -or $manualRelease
           "do_release=$($doRelease.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           Write-Host "event_name=$eventName"

@@ -1,6 +1,11 @@
 use super::Catalogue;
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, fs, sync::OnceLock};
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+    sync::OnceLock,
+};
 
 const BUILTINS: &[(&str, &str)] = &[
     ("en-us", "English"),
@@ -21,6 +26,110 @@ struct Registry {
     catalogue: Catalogue,
 }
 
+fn search_directories() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(parent) = exe.parent()
+    {
+        dirs.push(parent.to_path_buf());
+    }
+    // Reverse resource_directories so user-specific directories override system/exe defaults.
+    let mut resources = crate::platform::resource_directories();
+    resources.reverse();
+    for dir in resources {
+        if !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    }
+    dirs
+}
+
+fn valid_locale_key(stem: &str) -> Option<String> {
+    let key = stem.to_ascii_lowercase().replace('_', "-");
+    key.split('-')
+        .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric()))
+        .then_some(key)
+}
+
+fn load_external_locales(
+    root: &Path,
+    names: &mut Vec<(String, String)>,
+    catalogue: &mut Catalogue,
+) {
+    let locales_dir = root.join("locales");
+    if !locales_dir.is_dir() {
+        return;
+    }
+
+    let catalogue_path = locales_dir.join("catalogue.json");
+    if catalogue_path.is_file()
+        && let Ok(text) = fs::read_to_string(&catalogue_path)
+        && let Ok(external) = serde_json::from_str::<Catalogue>(text.trim_start_matches('\u{feff}'))
+    {
+        catalogue.keys.extend(external.keys);
+        for (lang, entries) in external.locales {
+            let target = catalogue.locales.entry(lang).or_default();
+            for (k, v) in entries {
+                if !v.trim().is_empty() {
+                    target.insert(k, v);
+                }
+            }
+        }
+    }
+
+    let Ok(files) = fs::read_dir(&locales_dir) else {
+        return;
+    };
+    let mut json_files: Vec<PathBuf> = files
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.is_file()
+                && path
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+        })
+        .collect();
+    json_files.sort();
+
+    for path in json_files {
+        let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        if stem.eq_ignore_ascii_case("catalogue") || stem.eq_ignore_ascii_case("keys") {
+            continue;
+        }
+        let Some(key) = valid_locale_key(stem) else {
+            continue;
+        };
+        let Ok(text) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(mut entries) =
+            serde_json::from_str::<BTreeMap<String, String>>(text.trim_start_matches('\u{feff}'))
+        else {
+            continue;
+        };
+        let label = entries
+            .remove("_language_name")
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        if let Some(label) = label {
+            if let Some((_, existing)) = names.iter_mut().find(|(code, _)| code == &key) {
+                *existing = label;
+            } else {
+                names.push((key.clone(), label));
+            }
+        }
+        let target = catalogue.locales.entry(key).or_default();
+        for (k, v) in entries {
+            if !k.is_empty() && !v.trim().is_empty() {
+                target.insert(k, v);
+            }
+        }
+    }
+}
+
 fn registry() -> &'static Registry {
     static REGISTRY: OnceLock<Registry> = OnceLock::new();
     REGISTRY.get_or_init(|| {
@@ -31,8 +140,10 @@ fn registry() -> &'static Registry {
             .iter()
             .map(|&(key, name)| (key.to_owned(), name.to_owned()))
             .collect();
-        let mut installed = BTreeMap::new();
-        for root in crate::platform::resource_directories() {
+
+        for root in search_directories() {
+            load_external_locales(&root, &mut names, &mut catalogue);
+
             let Ok(files) = fs::read_dir(root.join("translations")) else {
                 continue;
             };
@@ -48,13 +159,9 @@ fn registry() -> &'static Registry {
                 let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
                     continue;
                 };
-                let key = stem.to_ascii_lowercase().replace('_', "-");
-                if !key
-                    .split('-')
-                    .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric()))
-                {
+                let Some(key) = valid_locale_key(stem) else {
                     continue;
-                }
+                };
                 let Ok(text) = fs::read_to_string(path) else {
                     continue;
                 };
@@ -73,15 +180,12 @@ fn registry() -> &'static Registry {
                 if let Some(label) = name.filter(|s| !s.is_empty())
                     && !values.is_empty()
                 {
-                    installed.entry(key).or_insert((label, values));
+                    if !names.iter().any(|(code, _)| code == &key) {
+                        names.push((key.clone(), label));
+                    }
+                    catalogue.locales.entry(key).or_default().extend(values);
                 }
             }
-        }
-        for (key, (label, values)) in installed {
-            if !names.iter().any(|(code, _)| code == &key) {
-                names.push((key.clone(), label));
-            }
-            catalogue.locales.entry(key).or_default().extend(values);
         }
         Registry { names, catalogue }
     })

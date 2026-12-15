@@ -6,7 +6,7 @@ pub(super) fn auto_threads() -> Result<usize, String> {
         .get();
     static PHYSICAL: OnceLock<usize> = OnceLock::new();
     let physical = *PHYSICAL.get_or_init(|| physical_cores().unwrap_or(available));
-    let limit = if intel() { 8 } else { 32 };
+    let limit = if intel() { 16 } else { 32 };
     Ok(physical.min(available).clamp(1, limit))
 }
 

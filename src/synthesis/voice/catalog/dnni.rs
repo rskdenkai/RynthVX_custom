@@ -7,6 +7,18 @@ use std::{
     path::{Path, PathBuf},
 };
 
+fn external_artwork(directory: &Path, filename: &str) -> Option<super::VoiceArtwork> {
+    [Some(directory), directory.parent()]
+        .into_iter()
+        .flatten()
+        .map(|base| base.join(filename))
+        .find_map(|path| {
+            path.is_file()
+                .then(|| super::VoiceArtwork::from_file(path).ok())
+                .flatten()
+        })
+}
+
 pub(super) fn scan(
     database: &Path,
     database_id: uuid::Uuid,
@@ -110,8 +122,9 @@ pub(super) fn revision(
             entry.display_name = configuration.name;
             entry.vendor = configuration.vendor;
             entry.languages = configuration.languages;
-            entry.icon = configuration.icon;
-            entry.portrait = configuration.portrait;
+            entry.icon = external_artwork(&entry.directory, "profile.png").or(configuration.icon);
+            entry.portrait =
+                external_artwork(&entry.directory, "background.png").or(configuration.portrait);
             if let Some(display) = metadata.lookup(&entry.display_name, &entry.vendor) {
                 entry.genres.clone_from(&display.genres);
                 entry.gender.clone_from(&display.gender);

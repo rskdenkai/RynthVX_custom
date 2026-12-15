@@ -119,6 +119,8 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 Source: "..\target\release\rynthvx.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\target\release\rynthvx-synth.exe"; DestDir: "{app}"; Flags: ignoreversion
+; Externalized per-language JSON files so translations can be refined without recompiling
+Source: "..\assets\locales\*.json"; Excludes: "catalogue.json"; DestDir: "{app}\locales"; Flags: ignoreversion
 ; VST3 / ARA2 bundles are directory trees; recursesubdirs/createallsubdirs
 ; preserves Contents\x86_64-win, Contents\Resources, desktop.ini and so on.
 ; GetVst3Dir / GetAraDir (below) pick the machine-wide or per-user folders.

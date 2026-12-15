@@ -145,7 +145,7 @@ rfd = { version = "=0.17.2", default-features = false, features = ["xdg-portal",
 find-msvc-tools = "=0.1.15"
 
 [profile.release]
-lto = "thin"
+lto = "fat"
 codegen-units = 1
 
 [workspace]

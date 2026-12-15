@@ -32,6 +32,10 @@ fn search_directories() -> Vec<PathBuf> {
         && let Some(parent) = exe.parent()
     {
         dirs.push(parent.to_path_buf());
+        #[cfg(target_os = "macos")]
+        if let Some(contents) = parent.parent() {
+            dirs.push(contents.join("Resources"));
+        }
     }
     // Reverse resource_directories so user-specific directories override system/exe defaults.
     let mut resources = crate::platform::resource_directories();

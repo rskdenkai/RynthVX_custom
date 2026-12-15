@@ -129,7 +129,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, lane: &mut Lane) {
             .map(|target| {
                 let name = app.synthesis.library.entry(&target.voice).map_or_else(
                     || target.voice.revision.to_string(),
-                    |e| format!("{} · {}", e.display_name, e.revision),
+                    |e| format!("{} · {}", e.localized_display_name(), e.revision),
                 );
                 Parameter::Experimental {
                     key: format!("voiceBlend_{}:{}", target.voice.database_id, target.voice.revision),

@@ -60,10 +60,16 @@ pub struct VoiceCatalogEntry {
 
 impl VoiceCatalogEntry {
     pub fn localized_display_name(&self) -> &str {
-        self.localized_names.get(crate::i18n::language().key()).map_or(self.display_name.as_str(), String::as_str)
+        self.localized_names
+            .get(crate::i18n::language().key())
+            .map(String::as_str)
+            .unwrap_or_else(|| crate::i18n::t(&self.display_name))
     }
     pub fn localized_vendor(&self) -> &str {
-        self.localized_vendors.get(crate::i18n::language().key()).map_or(self.vendor.as_str(), String::as_str)
+        self.localized_vendors
+            .get(crate::i18n::language().key())
+            .map(String::as_str)
+            .unwrap_or_else(|| crate::i18n::t(&self.vendor))
     }
 }
 

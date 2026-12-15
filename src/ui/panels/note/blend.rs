@@ -13,7 +13,7 @@ pub(super) fn show(app:&mut App,ui:&mut Ui) {
     let selection:Vec<_>=notes.iter().map(|n|n.id).collect();
     for target in controls.voices {
         let key=format!("{}:{}",target.voice.database_id,target.voice.revision);
-        let title=app.synthesis.library.entry(&target.voice).map_or_else(||target.voice.revision.to_string(),|e|format!("{} · {}",e.display_name,e.revision));
+        let title=app.synthesis.library.entry(&target.voice).map_or_else(||target.voice.revision.to_string(),|e|format!("{} · {}",e.localized_display_name(),e.revision));
         ui.push_id((&key,reference,&selection),|ui| {
             ui.label(title);
             let local=match LocalBlendWeight::read(&notes[0].extra,&key) {Ok(v)=>v,Err(e)=>{ui.colored_label(Color32::LIGHT_RED,e.to_string());return;}};

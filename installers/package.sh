@@ -10,6 +10,9 @@ arch=$(uname -m)
 if [[ ${CARGO_BUILD_TARGET:-} == aarch64-apple-darwin ]]; then
     build="$PWD/target/$CARGO_BUILD_TARGET/release"
     arch=arm64
+elif [[ ${CARGO_BUILD_TARGET:-} == x86_64-apple-darwin ]]; then
+    build="$PWD/target/$CARGO_BUILD_TARGET/release"
+    arch=x86_64
 fi
 if [[ $os == Darwin ]]; then
     lipo "$build/rynthvx" -verify_arch "$arch"
@@ -43,6 +46,10 @@ EOF
     plist "$app" editor RynthVX APPL
     cp "$build/rynthvx" "$app/MacOS/RynthVX"
     cp -R "$build/std-resources" "$app/Resources/"
+    mkdir -p "$app/Resources/locales"
+    for f in assets/locales/*.json; do
+        [[ $(basename "$f") == "catalogue.json" ]] || cp "$f" "$app/Resources/locales/"
+    done
     cp LICENSE "$app/Resources/"
     codesign --force -s - "$app/Resources/std-resources/r1/libr1_llsm2.dylib"
     codesign --force --deep -s - "$stage/standalone/Applications/RynthVX.app"
@@ -52,6 +59,10 @@ else
     ext=so
     mkdir -p "$stage/standalone"
     cp -R "$build/rynthvx" "$build/std-resources" assets/branding/app-icon.png LICENSE "$stage/standalone/"
+    mkdir -p "$stage/standalone/locales"
+    for f in assets/locales/*.json; do
+        [[ $(basename "$f") == "catalogue.json" ]] || cp "$f" "$stage/standalone/locales/"
+    done
 fi
 for type in plugin ara; do
     name="RynthVX Plugin"

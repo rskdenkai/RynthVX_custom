@@ -123,6 +123,8 @@ pub struct ViewState {
     pub scale: ScaleDisplay,
     pub lanes: Vec<Lane>,
     pub phonemes: bool,
+    #[serde(default = "default_phonemes_height")]
+    pub phonemes_height: f32,
     #[serde(default)]
     pub instrument_lanes: super::instruments::lanes::InstrumentLanes,
     #[serde(default="dock_position")]
@@ -189,6 +191,7 @@ impl Default for ViewState {
                 ..Lane::new()
             }],
             phonemes: false,
+            phonemes_height: default_phonemes_height(),
             instrument_lanes: Default::default(),
             instrument_dock: dock_position(),
             key_labels: Default::default(),
@@ -291,4 +294,8 @@ pub enum DragPayload {
     Arrangement,
     Piano,
     Lane(u64),
+}
+
+fn default_phonemes_height() -> f32 {
+    100.0
 }

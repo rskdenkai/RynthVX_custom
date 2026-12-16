@@ -56,12 +56,22 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, text_rect: Rect, trac
         Rect::from_center_size(rect.min + vec2(24.0, 39.0), vec2(12.0, 12.0)),
         MUTED(),
     );
-    let voice = track
-        .main_ref
-        .database
-        .get("name")
-        .and_then(serde_json::Value::as_str)
-        .filter(|s| !s.is_empty())
+    let voice = app
+        .synthesis
+        .resolve_voice(track, &track.main_ref)
+        .ok()
+        .flatten()
+        .and_then(|key| app.synthesis.library.entry(&key))
+        .map(|entry| entry.localized_display_name())
+        .or_else(|| {
+            track
+                .main_ref
+                .database
+                .get("name")
+                .and_then(serde_json::Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(crate::i18n::t)
+        })
         .unwrap_or(crate::i18n::t("No voice specified"));
     painter.text(
         rect.min + vec2(35.0, 39.0),

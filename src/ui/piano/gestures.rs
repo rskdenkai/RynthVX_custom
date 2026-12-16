@@ -271,12 +271,10 @@ pub(super) fn update_gesture(app: &mut App, ui: &Ui, rect: Rect) {
                 raw
             };
             let mut pitch = ((origin.y - p.y) / app.view.row_height).round() as i32;
-            if modifiers.ctrl && !modifiers.alt {
-                if modifiers.shift {
-                    delta = 0;
-                } else {
-                    pitch = 0;
-                }
+            if modifiers.shift && matches!(kind, NoteDrag::Move) {
+                delta = 0;
+            } else if modifiers.ctrl && !modifiers.alt {
+                pitch = 0;
             }
             let min_pitch = notes.iter().map(|n| n.pitch).min().unwrap_or(0);
             let max_pitch = notes.iter().map(|n| n.pitch).max().unwrap_or(127);

@@ -62,10 +62,15 @@ jobs:
           git remote add upstream https://github.com/LuoTianyiofRabbit/rynthvx.git || true
           git fetch upstream master --tags
 
-          if ! git merge --no-edit upstream/master; then
+          if ! git merge --no-commit --no-ff upstream/master; then
             echo "Merge conflict detected; resolving in favor of custom patches (-X ours)..."
             git merge --abort || true
-            git merge --no-edit -X ours upstream/master
+            git merge --no-commit --no-ff -X ours upstream/master
+          fi
+          # Keep our custom workflows intact; GITHUB_TOKEN cannot push changes to .github/workflows/
+          git checkout HEAD -- .github/workflows/
+          if [ -f .git/MERGE_HEAD ]; then
+            git commit --no-edit
           fi
 
           if [ -f scripts/export_locales.py ]; then

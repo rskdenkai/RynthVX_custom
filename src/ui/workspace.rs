@@ -258,12 +258,25 @@ fn piano_stack(app: &mut App, ui: &mut Ui) {
     } else {
         app.view.phonemes
     };
-    let mut phonemes: f32 = if show_native_lane { 100.0 } else { 0.0 };
+    let mut phonemes: f32 = if show_native_lane {
+        if instrument {
+            100.0
+        } else {
+            (app.view.phonemes_height + 5.0).clamp(69.0, 505.0)
+        }
+    } else {
+        0.0
+    };
     if instrument {
         let budget = (tabs.top() - toolbar.bottom() - 160.0).max(0.0);
         let lower_scale = (budget / (wave + phonemes).max(1.0)).min(1.0);
         wave *= lower_scale;
         phonemes *= lower_scale;
+    } else {
+        let budget = (tabs.top() - toolbar.bottom() - 125.0 - wave).max(0.0);
+        if phonemes > budget {
+            phonemes = budget;
+        }
     }
     let available = (tabs.top() - toolbar.bottom() - 125.0 - phonemes - wave).max(0.0);
     let scale = if desired > available {
@@ -290,7 +303,20 @@ fn piano_stack(app: &mut App, ui: &mut Ui) {
         if instrument {
             super::instruments::lanes::show(app, &mut child(ui, p, "instrument-lane"));
         } else {
-            super::phonemes::show(app, &mut child(ui, p, "phonemes"));
+            let divider = Rect::from_min_size(pos2(rect.left(), y), vec2(rect.width(), 5.0));
+            let response = ui
+                .interact(divider, Id::new("phonemes-divider"), Sense::drag())
+                .on_hover_cursor(CursorIcon::ResizeVertical);
+            if let Some(target) = resize::coordinate(ui, &response, 1, divider.center().y) {
+                let max_h = (tabs.top() - toolbar.bottom() - 125.0 - wave - desired * scale - 5.0)
+                    .clamp(64.0, 500.0);
+                app.view.phonemes_height =
+                    (tabs.top() - wave - desired * scale + 2.5 - target - 5.0).clamp(64.0, max_h);
+            }
+            ui.painter()
+                .hline(divider.x_range(), divider.center().y, Stroke::new(1.0, EDGE()));
+            let content = Rect::from_min_max(pos2(p.left(), (p.top() + 5.0).min(p.bottom())), p.max);
+            super::phonemes::show(app, &mut child(ui, content, "phonemes"));
         }
         y += phonemes;
     }

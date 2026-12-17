@@ -19,8 +19,9 @@
    - 放寬 Intel 處理器的自動執行緒上限（由 8 提升至 16）。
    - 啟用 `lto = "fat"` 最佳化發佈建置。
 
-4. **Windows 與 macOS (x64) 自動建置與發佈**
-   - 透過 GitHub Actions（`.github/workflows/sync-upstream.yml`）每 6 小時檢查上流 Release，偵測到新版本時自動合併更新、重新匯出語言檔，並同步建構 Windows（`.exe` 安裝包 + VST3/ARA2）與 macOS Intel x64（`RynthVX-macos-x86_64.pkg`，含獨立程式與 VST3/ARA2）發佈至 Release。
+4. **Windows 與 macOS (x64) 建置與發佈**
+   - 支援透過 GitHub Actions（`.github/workflows/Build and Release(EXE+VST3+ARA2).yml`）建構 Windows（`.exe` 安裝包 + VST3/ARA2）與 macOS Intel x64（`RynthVX-macos-x86_64.pkg`，含獨立程式與 VST3/ARA2）並發佈至 Release。
+   - 已移除排程自動同步上流的工作流程（改為手動更新）。
 
 ## 手動建構
 

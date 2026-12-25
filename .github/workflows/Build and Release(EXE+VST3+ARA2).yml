@@ -64,6 +64,21 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Ensure Git Bash and Cargo are in PATH
+        shell: pwsh
+        run: |
+          $paths = @(
+            "C:\Program Files\Git\bin",
+            "C:\Program Files\Git\usr\bin",
+            (Join-Path $env:USERPROFILE ".cargo\bin")
+          )
+          foreach ($p in $paths) {
+            if (Test-Path -LiteralPath $p) {
+              $p | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+              Write-Host "Added to PATH: $p"
+            }
+          }
+
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 

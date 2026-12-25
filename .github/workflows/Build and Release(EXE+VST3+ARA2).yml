@@ -54,10 +54,7 @@ env:
 jobs:
   build-installer:
     name: Build Windows installer (Inno Setup, with VST3/ARA2)
-    runs-on: windows-latest
-    outputs:
-      do_release: ${{ steps.mode.outputs.do_release }}
-      tag: ${{ steps.tag.outputs.tag }}
+    runs-on: [self-hosted, Windows, X64, rynthvx-win-x64]
     # 合并上游 PR 才构建；普通 PR 关闭（未合并）跳过
     if: |
       github.event_name != 'pull_request' || github.event.pull_request.merged == true
@@ -332,63 +329,3 @@ jobs:
           name: rynthvx-vst3-${{ steps.installer.outputs.short_sha }}
           path: ${{ steps.vst3.outputs.vst3_zip_path }}
           retention-days: 30
-
-  build-macos-x64:
-    name: Build macOS x64 installer (APP + VST3/ARA2)
-    runs-on: macos-15-intel
-    if: |
-      github.event_name != 'pull_request' || github.event.pull_request.merged == true
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Install Rust toolchain & x86_64 target
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: x86_64-apple-darwin
-
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
-        with:
-          key: macos-x64
-
-      - name: Build macOS x64 binaries & VST3/ARA2
-        env:
-          CARGO_BUILD_TARGET: x86_64-apple-darwin
-          MACOSX_DEPLOYMENT_TARGET: "11.0"
-        run: cargo build --release --locked --target x86_64-apple-darwin -p rynthvx -p rynthv_plugin_vst3 -p rynthv_ara_vst3 --lib --bin rynthvx
-
-      - name: Package macOS x64 .pkg installer
-        env:
-          CARGO_BUILD_TARGET: x86_64-apple-darwin
-        run: bash installers/package.sh
-
-      - name: Upload macOS x64 installer artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: rynthvx-macos-x86_64
-          path: dist/RynthVX-macos-x86_64.pkg
-          retention-days: 30
-          if-no-files-found: error
-
-  publish-macos-release:
-    name: Attach macOS x64 installer to Release
-    needs: [build-installer, build-macos-x64]
-    if: needs.build-installer.outputs.do_release == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Download macOS x64 installer
-        uses: actions/download-artifact@v4
-        with:
-          name: rynthvx-macos-x86_64
-          path: dist
-
-      - name: Upload macOS x64 .pkg to Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ needs.build-installer.outputs.tag }}
-          files: dist/RynthVX-macos-x86_64.pkg
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -99,19 +99,21 @@ pub(super) fn revision(
                 entry.availability =
                     VoiceAvailability::Unsupported("Voice configuration revision does not match its directory revision".to_owned());
             } else if missing == ["Duration"] {
-                entry.availability = if configuration.model_version == 2 {
-                    if crate::synthesis::duration_models::available() {
-                        VoiceAvailability::IndependentTiming
-                    } else {
-                        VoiceAvailability::Unsupported(
-                            crate::synthesis::duration_models::MISSING.to_owned(),
-                        )
-                    }
+                use crate::synthesis::duration_models;
+                let provider_installed = duration_models::module_path().is_ok();
+                let validation = if duration_models::has_shared_files()
+                    || (family == VoiceFamily::Sv2Compatible && provider_installed)
+                {
+                    super::super::VoiceInventory::duration_availability(&entry.directory)
                 } else {
-                    match super::super::VoiceInventory::validate_shared_duration(&entry.directory) {
-                        Ok(()) => VoiceAvailability::Loadable,
-                        Err(error) => VoiceAvailability::Unsupported(error.to_string()),
+                    Err(super::super::VoiceError::new(duration_models::MISSING))
+                };
+                entry.availability = match validation {
+                    Ok(availability) => availability,
+                    Err(_) if configuration.model_version == 2 && provider_installed => {
+                        VoiceAvailability::IndependentTiming
                     }
+                    Err(error) => VoiceAvailability::Unsupported(error.to_string()),
                 };
             } else if !missing.is_empty() {
                 entry.availability = VoiceAvailability::Unsupported(format!(

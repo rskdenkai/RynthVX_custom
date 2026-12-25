@@ -65,7 +65,7 @@ jobs:
           fetch-depth: 0
 
       - name: Ensure Git Bash and Cargo are in PATH
-        shell: pwsh
+        shell: powershell
         run: |
           $paths = @(
             "C:\Program Files\Git\bin",
@@ -87,7 +87,7 @@ jobs:
 
       - name: Read version from Cargo.toml
         id: version
-        shell: pwsh
+        shell: powershell
         run: |
           $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
@@ -95,7 +95,7 @@ jobs:
 
       - name: Read commit hash
         id: commit
-        shell: pwsh
+        shell: powershell
         run: |
           $hash = (git rev-parse --short=7 HEAD).Trim()
           "hash=$hash" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
@@ -111,9 +111,9 @@ jobs:
 
       - name: Package VST3 bundles
         id: vst3
-        shell: pwsh
+        shell: powershell
         run: |
-          pwsh -NoProfile -ExecutionPolicy Bypass -File scripts\package_vst3.ps1 -Profile release
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package_vst3.ps1 -Profile release
 
           if (-not (Test-Path "target/vst3")) {
             Write-Error "target/vst3 not found. package_vst3.ps1 may have failed."
@@ -140,7 +140,7 @@ jobs:
       # ---------- Inno Setup（默认后端） ----------
       - name: Install Inno Setup
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.installer != 'nsis' }}
-        shell: pwsh
+        shell: powershell
         run: |
           $candidates = @(
             "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
@@ -160,9 +160,9 @@ jobs:
 
       - name: Build installer with Inno Setup
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.installer != 'nsis' }}
-        shell: pwsh
+        shell: powershell
         run: |
-          pwsh -NoProfile -ExecutionPolicy Bypass -File scripts\build_installer.ps1 -Version "${{ steps.version.outputs.version }}" -CommitHash "${{ steps.commit.outputs.hash }}" -SkipCargoBuild -SkipPluginBuild -SkipVst3Packaging
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build_installer.ps1 -Version "${{ steps.version.outputs.version }}" -CommitHash "${{ steps.commit.outputs.hash }}" -SkipCargoBuild -SkipPluginBuild -SkipVst3Packaging
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       # ---------- cargo-packager + NSIS 回退（workflow_dispatch installer=nsis） ----------
@@ -171,7 +171,7 @@ jobs:
       # 这里在打包前按同一规则检查一遍，避免 NSIS 编译期才报 File 找不到。
       - name: Verify VST3 sources resolve for the NSIS template
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.installer == 'nsis' }}
-        shell: pwsh
+        shell: powershell
         run: |
           $exe = (Resolve-Path "target/release/rynthvx.exe").Path
           $binaryParent = Split-Path $exe        # target\release
@@ -197,7 +197,7 @@ jobs:
 
       - name: Install cargo-packager
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.installer == 'nsis' }}
-        shell: pwsh
+        shell: powershell
         run: |
           if (Get-Command cargo-packager -ErrorAction SilentlyContinue) {
             cargo packager --version
@@ -207,7 +207,7 @@ jobs:
 
       - name: Package installer (NSIS fallback)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.installer == 'nsis' }}
-        shell: pwsh
+        shell: powershell
         run: |
           cargo packager --release --formats nsis
           if ($LASTEXITCODE -ne 0) {
@@ -218,7 +218,7 @@ jobs:
       # ---------- 解析安装包产物 ----------
       - name: Resolve installer outputs
         id: installer
-        shell: pwsh
+        shell: powershell
         run: |
           $backend = "inno"
           if ("${{ github.event_name }}" -eq "workflow_dispatch" -and "${{ inputs.installer }}" -eq "nsis") {
@@ -261,7 +261,7 @@ jobs:
       #   - 其他（如 push master 本地提交）-> 仅上传 artifact
       - name: Determine release mode
         id: mode
-        shell: pwsh
+        shell: powershell
         run: |
           $eventName = "${{ github.event_name }}"
           $isTag = "${{ github.ref }}".StartsWith("refs/tags/")
@@ -278,7 +278,7 @@ jobs:
       - name: Compose release tag
         id: tag
         if: steps.mode.outputs.do_release == 'true'
-        shell: pwsh
+        shell: powershell
         run: |
           $version = "${{ steps.version.outputs.version }}"
           $sha = "${{ steps.installer.outputs.short_sha }}"

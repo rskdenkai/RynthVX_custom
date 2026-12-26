@@ -1,30 +1,28 @@
 # RynthVX Custom
 
-基於 [LuoTianyiofRabbit/rynthvx](https://github.com/LuoTianyiofRabbit/rynthvx)，追加個人自用的調整。
+基於 [LuoTianyiofRabbit/rynthvx](https://github.com/LuoTianyiofRabbit/rynthvx) 的個人自用分支。
 
-## 自訂修改內容
+> **注意**：此為 vibe coding 自用產物，不必提交 issue；若有問題或建議，還請優先回報上游。
 
-1. **SV2 (R3) 聲庫支援外掛立繪與頭像**
-   - 支援在 SV2 (R3) 聲庫目錄（`<聲庫UUID>/<版本號>/` 或 `<聲庫UUID>/`）直接放置 `background.png`（立繪）與 `profile.png`（頭像），優先覆蓋內嵌圖檔。
+## 自訂修改
 
-2. **語言檔外部化與聲庫名稱翻譯（免重新編譯）**
-   - 啟動時自動讀取以下路徑的 `locales/*.json`（例如 `zh-tw.json`、`zh-cn.json`）與 `translations/*.txt`：
-     - 主程式同目錄：`locales/`（Windows 安裝包會自動釋出獨立語系 JSON）
-     - 使用者設定／資源目錄（如 `%APPDATA%\RynthVX\locales\`，VST3/ARA2 外掛亦可讀取）
-   - 支援翻譯 R3 聲庫與廠商名稱：直接在對應語系 `.json` 追加 `"Yi Wei": "依惟"` 等鍵值對，重啟即生效；音軌清單亦會同步顯示翻譯後名稱。
-
-3. **編輯體驗調整**
-   - **音素時值面板支援上下拖曳調整大小**（頂部加入 5px 分隔條，範圍 `64.0..=500.0`）。
-   - **按住 Shift 移動音符僅允許上下移動**：於鋼琴捲簾拖曳音符時按住 `Shift` 會鎖定水平位移（`delta = 0`），單按 `Ctrl` 則鎖定音高僅左右移動。
-
-4. **渲染與推論效能優化**
-   - 消除 `IntegerMatrix` 逐幀堆積體記憶體配置（改用堆疊緩衝區）。
-   - 浮點矩陣運算加入 `AVX2 + FMA` 加速與 `matrixmultiply::sgemm` 批次矩陣乘法。
-   - 放寬 Intel 處理器自動執行緒上限（由 8 提升至 16）。
-   - 啟用 `lto = "fat"` 最佳化發佈建置。
-
-5. **本地 Windows x64 Self-hosted Runner 建置與發佈**
-   - 透過 GitHub Actions（`.github/workflows/Build and Release(EXE+VST3+ARA2).yml`）在本地 Windows x64 Runner（`rynthvx-win-x64`）建構 `.exe` 並發佈至 Release。
+1. **SV2 (R3) 外部立繪與頭像**
+   - 在 `<聲庫UUID>/<版本號>/` 或 `<聲庫UUID>/` 放置 `background.png`（立繪）與 `profile.png`（頭像），優先覆蓋內嵌圖檔。
+2. **外部語系與聲庫名稱翻譯（免重編）**
+   - 啟動時自動載入 `locales/*.json`（如 `zh-tw.json`、`zh-cn.json`）與 `translations/*.txt`：
+     - 主程式目錄：`locales/`（Windows 安裝包會一併釋出）
+     - 使用者資源目錄：如 `%APPDATA%\RynthVX\locales\`（供 VST3 / ARA2 共用）
+   - 於語系 JSON 追加鍵值對（例如 `"Yi Wei": "依惟"`）即可翻譯 R3 聲庫與廠商名稱，重啟後同步套用至音軌清單。
+3. **編輯器操作調整**
+   - 音素時值面板頂部新增 5px 分隔條，支援上下拖曳調整高度（`64.0..=500.0`）。
+   - 鋼琴捲簾拖曳音符時：`Shift` 鎖定垂直移動、`Ctrl` 鎖定水平移動。
+4. **推論與建置效能優化**
+   - `IntegerMatrix` 改用堆疊緩衝區，減少逐幀配置。
+   - 浮點矩陣導入 `AVX2 + FMA` 與 `matrixmultiply::sgemm` 批次乘法。
+   - Intel 處理器自動執行緒上限由 8 調升至 16。
+   - Release 啟用 `lto = "fat"`。
+5. **Windows x64 Self-hosted 發佈流程**
+   - 透過 `.github/workflows/Build and Release(EXE+VST3+ARA2).yml` 於本機 runner（`rynthvx-win-x64`）建置並發布 Release。
 
 ```bash
 cargo build --release --locked --bins

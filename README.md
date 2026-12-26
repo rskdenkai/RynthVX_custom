@@ -24,10 +24,7 @@
    - 啟用 `lto = "fat"` 最佳化發佈建置。
 
 5. **本地 Windows x64 Self-hosted Runner 建置與發佈**
-   - 透過 GitHub Actions（`.github/workflows/Build and Release(EXE+VST3+ARA2).yml`）在本地 Windows x64 Runner（`rynthvx-win-x64`）建構 `.exe` 安裝包與 VST3/ARA2 外掛並發佈至 Release。
-   - 已移除 macOS 建置任務與排程自動同步腳本（改為手動同步更新）。
-
-## 手動建構（Windows x64）
+   - 透過 GitHub Actions（`.github/workflows/Build and Release(EXE+VST3+ARA2).yml`）在本地 Windows x64 Runner（`rynthvx-win-x64`）建構 `.exe` 並發佈至 Release。
 
 ```bash
 cargo build --release --locked --bins
@@ -35,5 +32,4 @@ cargo build --release --locked -p rynthv_plugin_vst3 -p rynthv_ara_vst3
 ```
 
 ## 授權條款
-
 依原專案採用 [MIT License](LICENSE)。

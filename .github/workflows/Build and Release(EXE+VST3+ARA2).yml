@@ -1,4 +1,4 @@
-name: Build and Release (EXE installer + VST3/ARA2)
+name: Build and Release (Windows x64)
 
 on:
   push:
@@ -13,29 +13,11 @@ on:
   workflow_dispatch:
     inputs:
       create_release:
-        description: '创建 GitHub Release（否则仅上传 artifact）'
-        type: boolean
-        default: false
-      tag_suffix:
-        description: 'Release tag 后缀（可选，如 rc1）'
-        type: string
-        required: false
-        default: ''
-      installer:
-        description: 'Windows 安装包后端（inno=Inno Setup，默认；nsis=旧的 cargo-packager/NSIS 回退）'
-        type: choice
-        options:
-          - inno
-          - nsis
-        default: inno
-  workflow_call:
-    inputs:
-      create_release:
-        description: 'Create GitHub Release'
+        description: '建立 GitHub Release（否則僅上傳 artifact）'
         type: boolean
         default: true
       tag_suffix:
-        description: 'Optional release tag suffix'
+        description: 'Release tag 後綴（可選，例如 custom）'
         type: string
         required: false
         default: 'custom'
@@ -44,23 +26,15 @@ permissions:
   contents: write
   actions: read
 
-env:
-  # Only used by the legacy NSIS fallback (workflow_dispatch installer=nsis).
-  # Pinned on purpose: wix/installer-custom.nsi is a copy of this release's
-  # default template. Bump both together and diff against
-  # crates/packager/src/package/nsis/installer.nsi of the new version.
-  CARGO_PACKAGER_VERSION: 0.11.8
-
 jobs:
-  build-installer:
-    name: Build Windows installer (Inno Setup, with VST3/ARA2)
+  build-windows:
+    name: Build Windows x64 (Standalone)
     runs-on: [self-hosted, Windows, X64, rynthvx-win-x64]
+    if: |
+      github.event_name != 'pull_request' || github.event.pull_request.merged == true
     defaults:
       run:
         shell: powershell -NoProfile -ExecutionPolicy Bypass -Command ". '{0}'"
-    # 合并上游 PR 才构建；普通 PR 关闭（未合并）跳过
-    if: |
-      github.event_name != 'pull_request' || github.event.pull_request.merged == true
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -68,7 +42,6 @@ jobs:
           fetch-depth: 0
 
       - name: Ensure Git Bash and Cargo are in PATH
-        shell: powershell -NoProfile -ExecutionPolicy Bypass -Command ". '{0}'"
         run: |
           $paths = @(
             "C:\Program Files\Git\bin",
@@ -88,63 +61,61 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
 
-      - name: Read version from Cargo.toml
-        id: version
-        shell: powershell -NoProfile -ExecutionPolicy Bypass -Command ". '{0}'"
+      - name: Read version and commit
+        id: meta
         run: |
           $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          $fullSha = (git rev-parse HEAD).Trim()
+          $shortSha = (git rev-parse --short=7 HEAD).Trim()
+          $buildTime = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-          Write-Host "Version: $version"
+          "full_sha=$fullSha" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "short_sha=$shortSha" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "build_time=$buildTime" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "Version: $version ($shortSha)"
 
-      - name: Read commit hash
-        id: commit
-        shell: powershell -NoProfile -ExecutionPolicy Bypass -Command ". '{0}'"
-        run: |
-          $hash = (git rev-parse --short=7 HEAD).Trim()
-          "hash=$hash" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-          Write-Host "Commit: $hash"
-
-      # ---------- 主程序二进制 ----------
-      - name: Build main binary
+      - name: Build main binaries
         run: cargo build --release --locked --bins
 
-      # ---------- VST3 / ARA2 插件：先构建、再打包成 .vst3 目录 ----------
-      - name: Build VST3/ARA2 plugins
-        run: cargo build --release --locked -p rynthv_plugin_vst3 -p rynthv_ara_vst3
-
-      - name: Package VST3 bundles
-        id: vst3
-        shell: powershell -NoProfile -ExecutionPolicy Bypass -Command ". '{0}'"
+      - name: Package portable zip (and optional Inno Setup installer)
+        id: pkg
         run: |
-          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package_vst3.ps1 -Profile release
-
-          if (-not (Test-Path "target/vst3")) {
-            Write-Error "target/vst3 not found. package_vst3.ps1 may have failed."
-            exit 1
+          $version = "${{ steps.meta.outputs.version }}"
+          $shortSha = "${{ steps.meta.outputs.short_sha }}"
+          $stage = Join-Path $PWD "dist\RynthVX-$version-$shortSha-win64"
+          if (Test-Path -LiteralPath $stage) {
+            Remove-Item -LiteralPath $stage -Recurse -Force
           }
-          $bundles = Get-ChildItem "target/vst3" -Filter "*.vst3" -Directory
-          if (-not $bundles -or $bundles.Count -eq 0) {
-            Write-Error "No .vst3 bundles found in target/vst3"
-            exit 1
+          New-Item -ItemType Directory -Path $stage -Force | Out-Null
+
+          Copy-Item -LiteralPath "target\release\rynthvx.exe" -Destination $stage -Force
+          Copy-Item -LiteralPath "target\release\rynthvx-synth.exe" -Destination $stage -Force
+          if (Test-Path -LiteralPath "LICENSE") {
+            Copy-Item -LiteralPath "LICENSE" -Destination $stage -Force
           }
-          Write-Host "Found VST3 bundles:"
-          $bundles | ForEach-Object { Write-Host " - $($_.Name)" }
+          if (Test-Path -LiteralPath "target\release\std-resources") {
+            Copy-Item -LiteralPath "target\release\std-resources" -Destination (Join-Path $stage "std-resources") -Recurse -Force
+          }
 
-          # 便于后续步骤和用户便携使用：额外打一个 zip
-          $version   = "${{ steps.version.outputs.version }}"
-          $shortSha  = "${{ steps.commit.outputs.hash }}"
-          $zipName   = "rynthvx-$version-$shortSha-vst3-x86_64.zip"
-          Compress-Archive -Path $bundles.FullName -DestinationPath "target/$zipName" -Force
-          Write-Host "Created zip: target/$zipName"
+          $localesDest = Join-Path $stage "locales"
+          New-Item -ItemType Directory -Path $localesDest -Force | Out-Null
+          Get-ChildItem -LiteralPath "assets\locales" -Filter "*.json" | Where-Object { $_.Name -ne "catalogue.json" } | ForEach-Object {
+            Copy-Item -LiteralPath $_.FullName -Destination $localesDest -Force
+          }
 
-          "vst3_zip_path=target/$zipName" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-          "vst3_zip_name=$zipName"       | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          $zipName = "rynthvx-$version-$shortSha-win64-portable.zip"
+          $zipPath = Join-Path "dist" $zipName
+          if (Test-Path -LiteralPath $zipPath) {
+            Remove-Item -LiteralPath $zipPath -Force
+          }
+          Compress-Archive -Path $stage -DestinationPath $zipPath -Force
+          $zipSize = [math]::Round((Get-Item -LiteralPath $zipPath).Length / 1MB, 1)
+          Write-Host "Created portable zip: $zipPath ($zipSize MB)"
 
-      # ---------- Inno Setup（默认后端） ----------
-      - name: Install Inno Setup
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.installer != 'nsis' }}
-        shell: powershell -NoProfile -ExecutionPolicy Bypass -Command ". '{0}'"
-        run: |
+          "zip_path=$zipPath" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "zip_name=$zipName" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "zip_size=$zipSize" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
           $candidates = @(
             "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
             "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
@@ -152,198 +123,54 @@ jobs:
           )
           $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
           if ($iscc) {
-            Write-Host "Inno Setup already installed: $iscc"
+            Write-Host "Found Inno Setup: $iscc"
+            & $iscc /Qp "/DMyAppVersion=$version" "/DCommitHash=$shortSha" "scripts\rynthvx.iss"
           } else {
-            winget install --id JRSoftware.InnoSetup -e -s winget --version 6.7.3 --accept-source-agreements --accept-package-agreements --disable-interactivity
-            if ($LASTEXITCODE -ne 0) {
-              Write-Error "Failed to install Inno Setup via winget"
-              exit $LASTEXITCODE
-            }
+            Write-Host "Inno Setup not installed; skipping installer EXE and publishing portable zip."
           }
 
-      - name: Build installer with Inno Setup
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.installer != 'nsis' }}
-        shell: powershell -NoProfile -ExecutionPolicy Bypass -Command ". '{0}'"
-        run: |
-          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build_installer.ps1 -Version "${{ steps.version.outputs.version }}" -CommitHash "${{ steps.commit.outputs.hash }}" -SkipCargoBuild -SkipPluginBuild -SkipVst3Packaging
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      # ---------- cargo-packager + NSIS 回退（workflow_dispatch installer=nsis） ----------
-      # wix/installer-custom.nsi 用 ${MAINBINARYSRCPATH}\..\..\vst3 定位插件目录
-      # （MAINBINARYSRCPATH = target\<profile>\rynthvx.exe，所以两级上就是 target）。
-      # 这里在打包前按同一规则检查一遍，避免 NSIS 编译期才报 File 找不到。
-      - name: Verify VST3 sources resolve for the NSIS template
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.installer == 'nsis' }}
-        shell: powershell -NoProfile -ExecutionPolicy Bypass -Command ". '{0}'"
-        run: |
-          $exe = (Resolve-Path "target/release/rynthvx.exe").Path
-          $binaryParent = Split-Path $exe        # target\release
-          $targetDir    = Split-Path $binaryParent # target
-          $vst3Dir      = Join-Path $targetDir "vst3"
-          Write-Host "MAINBINARYSRCPATH = $exe"
-          Write-Host "VST3SOURCE        = $vst3Dir"
-
-          foreach ($bundle in @("RynthVX Plugin.vst3", "RynthVX ARA.vst3")) {
-            $path = Join-Path $vst3Dir $bundle
-            if (-not (Test-Path $path)) {
-              Write-Error "Missing plugin bundle for the installer: $path"
-              exit 1
-            }
-          }
-
-      - name: Cache cargo-packager
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.installer == 'nsis' }}
-        uses: actions/cache@v4
-        with:
-          path: ~/.cargo/bin/cargo-packager.exe
-          key: cargo-packager-${{ env.CARGO_PACKAGER_VERSION }}-${{ runner.os }}
-
-      - name: Install cargo-packager
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.installer == 'nsis' }}
-        shell: powershell -NoProfile -ExecutionPolicy Bypass -Command ". '{0}'"
-        run: |
-          if (Get-Command cargo-packager -ErrorAction SilentlyContinue) {
-            cargo packager --version
-          } else {
-            cargo install cargo-packager --version "$env:CARGO_PACKAGER_VERSION" --locked
-          }
-
-      - name: Package installer (NSIS fallback)
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.installer == 'nsis' }}
-        shell: powershell -NoProfile -ExecutionPolicy Bypass -Command ". '{0}'"
-        run: |
-          cargo packager --release --formats nsis
-          if ($LASTEXITCODE -ne 0) {
-            Write-Error "cargo packager failed"
-            exit $LASTEXITCODE
-          }
-
-      # ---------- 解析安装包产物 ----------
-      - name: Resolve installer outputs
-        id: installer
-        shell: powershell -NoProfile -ExecutionPolicy Bypass -Command ". '{0}'"
-        run: |
-          $backend = "inno"
-          if ("${{ github.event_name }}" -eq "workflow_dispatch" -and "${{ inputs.installer }}" -eq "nsis") {
-            $backend = "nsis"
-          }
-          $version = "${{ steps.version.outputs.version }}"
-          $fullSha = (git rev-parse HEAD).Trim()
-          $shortSha = "${{ steps.commit.outputs.hash }}"
-          if ($backend -eq "nsis") {
-            $setup = Get-ChildItem "target/release" -Filter "*-setup.exe" | Select-Object -First 1
-            if (-not $setup) {
-              Write-Error "NSIS installer not found in target/release. cargo packager may have failed."
-              exit 1
-            }
-            $newName = "rynthvx-$version-$shortSha-x64-setup.exe"
-            Rename-Item -LiteralPath $setup.FullName -NewName $newName
-            $installerPath = "target/release/$newName"
-          } else {
-            $installerPath = "dist/rynthvx-$version-$shortSha-x64-setup.exe"
-            if (-not (Test-Path -LiteralPath $installerPath)) {
-              Write-Error "Inno Setup installer not found: $installerPath"
-              exit 1
-            }
-          }
-          Write-Host "Installer: $installerPath"
-          $installerName = Split-Path $installerPath -Leaf
-          $buildTime = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
-          "installer_path=$installerPath" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-          "installer_name=$installerName" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-          "installer_size=$([math]::Round((Get-Item -LiteralPath $installerPath).Length / 1MB, 1))" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-          "full_sha=$fullSha" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-          "short_sha=$shortSha" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-          "build_time=$buildTime" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-
-      # ---------- 决定是否发布 Release ----------
-      # 规则：
-      #   - push tag v*                -> Release
-      #   - pull_request merged == true -> Release（合并上游 PR 时自动发布）
-      #   - workflow_dispatch 且 create_release=true -> Release
-      #   - 其他（如 push master 本地提交）-> 仅上传 artifact
       - name: Determine release mode
         id: mode
-        shell: powershell -NoProfile -ExecutionPolicy Bypass -Command ". '{0}'"
         run: |
           $eventName = "${{ github.event_name }}"
           $isTag = "${{ github.ref }}".StartsWith("refs/tags/")
           $isMergedPR = ($eventName -eq "pull_request") -and ("${{ github.event.pull_request.merged }}" -eq "true")
-          $manualRelease = ($eventName -eq "workflow_dispatch" -or $eventName -eq "workflow_call") -and ("${{ inputs.create_release }}" -eq "true")
+          $manualRelease = ($eventName -eq "workflow_dispatch") -and ("${{ inputs.create_release }}" -eq "true")
           $doRelease = $isTag -or $isMergedPR -or $manualRelease
           "do_release=$($doRelease.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-          Write-Host "event_name=$eventName"
-          Write-Host "is_tag=$isTag"
-          Write-Host "is_merged_pr=$isMergedPR"
-          Write-Host "manual_release=$manualRelease"
-          Write-Host "do_release=$doRelease"
-
-      - name: Compose release tag
-        id: tag
-        if: steps.mode.outputs.do_release == 'true'
-        shell: powershell -NoProfile -ExecutionPolicy Bypass -Command ". '{0}'"
-        run: |
-          $version = "${{ steps.version.outputs.version }}"
-          $sha = "${{ steps.installer.outputs.short_sha }}"
           $suffix = "${{ inputs.tag_suffix }}"
+          $version = "${{ steps.meta.outputs.version }}"
+          $sha = "${{ steps.meta.outputs.short_sha }}"
           if ($suffix) { $tag = "v$version-$sha-$suffix" } else { $tag = "v$version-$sha" }
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-          Write-Host "Release tag: $tag"
 
-      # ---------- 上传 EXE 安装包（含 VST3/ARA2）+ 可选 VST3 zip 到 Release ----------
-      - name: Upload installer + VST3 zip to Release
+      - name: Upload portable zip to Release
         if: steps.mode.outputs.do_release == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.tag.outputs.tag }}
-          name: RynthVX ${{ steps.version.outputs.version }} (${{ steps.installer.outputs.short_sha }})
+          tag_name: ${{ steps.mode.outputs.tag }}
+          name: RynthVX ${{ steps.meta.outputs.version }} (${{ steps.meta.outputs.short_sha }})
           body: |
-            RynthVX ${{ steps.version.outputs.version }} 独立构建产物。
+            RynthVX ${{ steps.meta.outputs.version }} 自訂建置（Windows x64 獨立版，不含 VST3/ARA2）。
 
-            - 版本: ${{ steps.version.outputs.version }}
-            - 完整 Commit SHA: ${{ steps.installer.outputs.full_sha }}
-            - 构建时间: ${{ steps.installer.outputs.build_time }}
-            - 触发方式: ${{ github.event_name }}
-            - EXE 安装包（Inno Setup；**已包含 VST3 / ARA2 插件**）: `${{ steps.installer.outputs.installer_name }}`（约 ${{ steps.installer.outputs.installer_size }} MB）
-            - VST3/ARA2 插件便携包: `${{ steps.vst3.outputs.vst3_zip_name }}`
+            - 版本: `${{ steps.meta.outputs.version }}`
+            - Commit SHA: `${{ steps.meta.outputs.full_sha }}`
+            - 建置時間: `${{ steps.meta.outputs.build_time }}`
+            - 檔案: `${{ steps.pkg.outputs.zip_name }}`（約 ${{ steps.pkg.outputs.zip_size }} MB）
 
-            ### 安装方式
-            - **推荐**：直接运行 `${{ steps.installer.outputs.installer_name }}`。安装向导会：
-              - 首次启动显示语言选择对话框（22 种，含简体 / 繁体中文；默认 English）
-              - 允许自定义安装目录
-              - 在“选择组件”页勾选 VST3（`RynthVX Plugin.vst3`）和/或 ARA2（`RynthVX ARA.vst3`）
-              - 默认以管理员权限安装（UAC 提权），主程序装到 `Program Files\RynthVX`，插件写入
-                `C:\Program Files\Common Files\VST3`，ARA 插件同时写入 `C:\Program Files\Common Files\ARA`
-              - 启动对话框仍可选择“仅为我安装”（per-user 模式），但该模式下 VST3/ARA 插件组件会被拦截，
-                只能安装主程序
-            - 静默安装（Inno Setup）：`${{ steps.installer.outputs.installer_name }} /VERYSILENT /SUPPRESSMSGBOXES /NORESTART`
-              （默认安装两个插件；`/COMPONENTS="vst3"` 或 `/COMPONENTS="ara"` 可只装一个）。
-            - 旧版 NSIS 后端回退：`workflow_dispatch` 时把 `installer` 选为 `nsis`。
-            - **便携/手动**：解压 `${{ steps.vst3.outputs.vst3_zip_name }}`，把两个 `.vst3` 复制到
-              `C:\Program Files\Common Files\VST3`（或 `%LOCALAPPDATA%\Programs\Common\VST3`），
-              并把 `RynthVX ARA.vst3` 另复制一份到 `C:\Program Files\Common Files\ARA`
-              （或 `%LOCALAPPDATA%\Programs\Common\ARA`），或运行 `scripts\install_vst3.ps1`。
-          files: |
-            ${{ steps.installer.outputs.installer_path }}
-            ${{ steps.vst3.outputs.vst3_zip_path }}
+            ### 使用方式
+            解壓縮後直接執行 `rynthvx.exe`。
+            語言檔位於同目錄下的 `locales\`，可直接編輯對應語系 `.json` 並重啟生效。
+          files: ${{ steps.pkg.outputs.zip_path }}
           draft: false
           prerelease: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # ---------- 非 Release 场景：上传 artifact ----------
-      - name: Upload installer as artifact
+      - name: Upload portable zip as artifact
         if: steps.mode.outputs.do_release != 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: rynthvx-installer-${{ steps.installer.outputs.short_sha }}
-          path: ${{ steps.installer.outputs.installer_path }}
-          retention-days: 30
-
-      - name: Upload VST3 bundle zip as artifact
-        if: steps.mode.outputs.do_release != 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: rynthvx-vst3-${{ steps.installer.outputs.short_sha }}
-          path: ${{ steps.vst3.outputs.vst3_zip_path }}
+          name: rynthvx-win64-${{ steps.meta.outputs.short_sha }}
+          path: ${{ steps.pkg.outputs.zip_path }}
           retention-days: 30

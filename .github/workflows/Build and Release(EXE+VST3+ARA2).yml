@@ -55,6 +55,9 @@ jobs:
   build-installer:
     name: Build Windows installer (Inno Setup, with VST3/ARA2)
     runs-on: [self-hosted, Windows, X64, rynthvx-win-x64]
+    defaults:
+      run:
+        shell: powershell -NoProfile -ExecutionPolicy Bypass -Command ". '{0}'"
     # 合并上游 PR 才构建；普通 PR 关闭（未合并）跳过
     if: |
       github.event_name != 'pull_request' || github.event.pull_request.merged == true

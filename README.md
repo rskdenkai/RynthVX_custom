@@ -1,6 +1,6 @@
 # RynthVX Custom
 
-基於 [LuoTianyiofRabbit/rynthvx](https://github.com/LuoTianyiofRabbit/rynthvx) 的私人自訂版本，目前對齊上流 `v1.4.0-ae4b589`。
+基於 [LuoTianyiofRabbit/rynthvx](https://github.com/LuoTianyiofRabbit/rynthvx)，追加個人自用的調整。
 
 ## 自訂修改內容
 
